@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { request } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { createInterface } = require('node:readline');
@@ -11,7 +12,7 @@ const mongoose = require('mongoose');
 const portalModule = require.resolve('../index.js');
 const configKeys = [
   'PORTAL_REDIRECT', 'PORTAL_ORIGIN', 'PORTAL_MESSAGE', 'PORTAL_LOGO', 'PORTAL_LOGO_ALT', 'TRUSTED_PROXIES',
-  'MONGO_URI', 'MONGO_DB', 'MONGO_COLLECTION'
+  'MONGO_URI', 'MONGO_DB', 'MONGO_COLLECTION', 'NODE_ENV'
 ];
 const apiPath = '/.well-known/captive-portal';
 
@@ -149,6 +150,134 @@ test('acceptance selects Google when configured', async (t) => {
   const origin = await listen(t, { PORTAL_REDIRECT: 'google' });
   const response = await accept(origin);
   assert.equal(response.headers.get('portal-redirect'), 'https://www.google.com/');
+});
+
+test('logs redirects, static files, HEAD, acceptance and fallthrough responses once per request', async (t) => {
+  const stdout = t.mock.method(console, 'log', () => {});
+  const stderr = t.mock.method(console, 'error', () => {});
+  const origin = await listen(t);
+  const asset = '/imgs/GovWare%202025%20Mobile%20Logo.png';
+  const requests = [
+    ['GET', '/', 302],
+    ['GET', '/portal', 200],
+    ['GET', `${asset}?version=1`, 200],
+    ['HEAD', asset, 200],
+    ['POST', '/accept', 204],
+    ['GET', '/missing-page', 404]
+  ];
+
+  const startedAt = Date.now();
+  for (const [method, path, status] of requests) {
+    const response = await fetch(origin + path, { method, redirect: 'manual' });
+    assert.equal(response.status, status);
+    await response.arrayBuffer();
+  }
+
+  const entries = [...events(stdout, 'request'), ...events(stderr, 'request')];
+  assert.equal(entries.length, requests.length);
+  for (const [method, path, status] of requests) {
+    const entry = entries.find(record => record.method === method && record.path === path);
+    assert.ok(entry, `missing request record for ${method} ${path}`);
+    assert.equal(entry.status, status);
+    assert.equal(entry.clientIP, '127.0.0.1');
+    assert.equal(new Date(entry.ts).toISOString(), entry.ts);
+    assert.ok(Date.parse(entry.ts) >= startedAt && Date.parse(entry.ts) <= Date.now());
+    assert.ok(Number.isInteger(entry.ms) && entry.ms >= 0);
+  }
+  assert.equal(entries.find(entry => entry.path === '/').location, '/portal');
+  assert.equal(events(stdout, 'accept').length, 1);
+});
+
+test('logs the CAPPORT state and legacy probe redirect destination', async (t) => {
+  const stdout = t.mock.method(console, 'log', () => {});
+  const origin = await listen(t, { PORTAL_ORIGIN: 'https://portal.example.org' });
+  assert.equal((await captive(origin)).captive, true);
+
+  const probe = await fetch(`${origin}/hotspot-detect.html`, { redirect: 'manual' });
+  assert.equal(probe.status, 302);
+  await probe.arrayBuffer();
+
+  assert.equal((await accept(origin)).status, 204);
+  assert.equal((await captive(origin)).captive, false);
+  const acceptedProbe = await fetch(`${origin}/hotspot-detect.html`);
+  assert.equal(acceptedProbe.status, 200);
+  await acceptedProbe.arrayBuffer();
+
+  const entries = events(stdout, 'request');
+  assert.deepEqual(entries.filter(entry => entry.path === apiPath).map(entry => entry.captive), [true, false]);
+  const probes = entries.filter(entry => entry.path === '/hotspot-detect.html');
+  assert.deepEqual(probes.map(entry => entry.status), [302, 200]);
+  assert.equal(probes[0].location, 'https://portal.example.org/portal');
+});
+
+test('logs errors from the body parser before the route runs', async (t) => {
+  const stdout = t.mock.method(console, 'log', () => {});
+  const stderr = t.mock.method(console, 'error', () => {});
+  const origin = await listen(t, { NODE_ENV: 'test' });
+  const response = await fetch(`${origin}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{'
+  });
+  assert.equal(response.status, 400);
+  await response.arrayBuffer();
+  const [entry] = events(stderr, 'request');
+  assert.equal(entry?.status, 400);
+  assert.equal(entry.clientIP, '127.0.0.1');
+  assert.equal(entry.path, '/accept');
+  assert.equal(events(stdout, 'accept').length, 0);
+});
+
+test('logs a client disconnect before response headers without inventing a status code', async (t) => {
+  const stderr = t.mock.method(console, 'error', () => {});
+  const server = loadPortal({ NODE_ENV: 'test' }).listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+
+  const received = once(server, 'request');
+  const client = request(`http://127.0.0.1:${server.address().port}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': '32' }
+  });
+  client.on('error', () => {});
+  client.write('{');
+  const [, response] = await received;
+  const closed = once(response, 'close');
+  client.destroy();
+  await closed;
+
+  const [entry] = events(stderr, 'request');
+  assert.equal(entry?.outcome, 'aborted');
+  assert.equal(entry.status, null);
+  assert.equal(entry.clientIP, '127.0.0.1');
+  assert.equal(new Date(entry.ts).toISOString(), entry.ts);
+});
+
+test('retains committed redirect metadata when a response is interrupted', async (t) => {
+  const stderr = t.mock.method(console, 'error', () => {});
+  const app = loadPortal({ NODE_ENV: 'test' });
+  app.get('/interrupted-redirect', (_req, res) => {
+    res.status(302).set('Location', '/portal').flushHeaders();
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+
+  const received = once(server, 'request');
+  const client = request(`http://127.0.0.1:${server.address().port}/interrupted-redirect`);
+  const responseReceived = once(client, 'response');
+  client.end();
+  const [, serverResponse] = await received;
+  const closed = once(serverResponse, 'close');
+  const [response] = await responseReceived;
+  assert.equal(response.headers.location, '/portal');
+  response.destroy();
+  await closed;
+
+  const [entry] = events(stderr, 'request');
+  assert.equal(entry.outcome, 'aborted');
+  assert.equal(entry.status, null);
+  assert.equal(entry.location, '/portal');
 });
 
 test('invalid portal settings fail on startup', () => {

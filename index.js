@@ -7,6 +7,7 @@ if (require.main === module) {
 
 const express = require('express');
 const { readFileSync, statSync } = require('fs');
+const { performance } = require('node:perf_hooks');
 const path = require('path');
 const os = require('os');
 const mongoose = require('mongoose');
@@ -113,6 +114,41 @@ const app = express();
 
 if (trustedProxies.length) app.set('trust proxy', trustedProxies);
 
+app.use((req, res, next) => {
+  const started = performance.now();
+  const request = {
+    event: 'request',
+    ts: new Date(),
+    method: req.method,
+    path: req.originalUrl,
+    clientIP: req.ip,
+    ua: req.headers['user-agent'] || ''
+  };
+  let logged = false;
+
+  function writeRequestLog(aborted) {
+    if (logged) return;
+    logged = true;
+
+    const status = aborted ? null : res.statusCode;
+    const line = JSON.stringify({
+      ...request,
+      status,
+      ms: Math.round(performance.now() - started),
+      outcome: aborted ? 'aborted' : undefined,
+      location: res.headersSent ? res.getHeader('Location') : undefined,
+      captive: res.headersSent ? res.locals.captive : undefined
+    });
+
+    if (aborted || status >= 400) console.error(line);
+    else console.log(line);
+  }
+
+  res.once('finish', () => writeRequestLog(false));
+  res.once('close', () => writeRequestLog(true));
+  next();
+});
+
 // JSON body parser for POST requests
 app.use(express.json());
 
@@ -186,43 +222,19 @@ function logEvent(req, event, additionalData = {}) {
   });
 }
 
-// Request timing middleware
-app.use((req, res, next) => {
-  req._startTime = Date.now();
-  next();
-});
-
-// Request logging middleware
-app.use((req, res, next) => {
-  const originalSend = res.send;
-  
-  res.send = function(data) {
-    const ms = Date.now() - (req._startTime || Date.now());
-    const entry = {
-      method: req.method,
-      path: req.originalUrl,
-      status: res.statusCode,
-      ms: ms,
-      clientIP: req.ip,
-      ua: req.headers['user-agent'] || ''
-    };
-    
-    const line = JSON.stringify(entry);
-    
+// Preserve the existing scope of optional MongoDB request records.
+if (MONGO_URI) {
+  app.use((req, res, next) => {
     if (req.method === 'GET') {
-      console.log(line);
-      logEvent(req, 'request');
+      const originalSend = res.send;
+      res.send = function (data) {
+        logEvent(req, 'request');
+        return originalSend.call(this, data);
+      };
     }
-    
-    if (res.statusCode >= 400) {
-      console.error(line);
-    }
-    
-    return originalSend.call(this, data);
-  };
-  
-  next();
-});
+    next();
+  });
+}
 
 // Serve static files from imgs directory
 app.use('/imgs', express.static(IMAGE_DIR));
@@ -240,6 +252,7 @@ app.get('/fpjs/v4.min.js', (req, res) => {
 // API endpoint: /.well-known/captive-portal
 app.get(API_PATH, (req, res) => {
   const captive = !ACCEPTED.has(req.ip);
+  res.locals.captive = captive;
   
   const payload = {
     captive: captive,

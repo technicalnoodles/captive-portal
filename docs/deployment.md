@@ -48,7 +48,9 @@ Set `PORTAL_LOG_DIR` in `.env` to choose where PM2 writes `portal.log`. The defa
 PORTAL_LOG_DIR=/var/log/captive-portal
 ```
 
-Acceptance events carry `event: "accept"`, `ip`, and `ts`. Request records carry `method`, `path`, `status`, `ms`, `clientIP`, and `ua`. They cover the GET responses handled by the existing `res.send()` hook. Acceptance storage failures appear in the same file as `event: "accept_write_failed"`.
+Each request handled by Express produces one JSON line with `event: "request"`, the UTC start time `ts`, `method`, `path`, `status`, elapsed milliseconds `ms`, the resolved `clientIP`, and `ua`. This includes captive portal probes, redirects, static files, and requests that end in an error. When response headers have been sent, redirect records include `location` and Captive Portal API records include the API’s `captive` value. A request that disconnects before the response finishes has `outcome: "aborted"` and `status: null`.
+
+Acceptance events carry `event: "accept"`, `ip`, and `ts`. An accepted `POST /accept` produces both an access record and a separate acceptance event. Startup messages, application errors, and `accept_write_failed` records also go to `portal.log`.
 
 ## Acceptance records
 

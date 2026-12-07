@@ -50,7 +50,7 @@ Use a hostname or IP reachable by clients in place of `<server>`. For guest Wi-F
 
 ## Service and logs
 
-PM2 writes the portal’s stdout and stderr to `logs/portal.log` by default. That file includes client IPs on acceptance and request records. Use `npm restart` after a configuration change and `npm stop` to stop the portal. `npm run start:node` runs it in the foreground and writes to the terminal. [Log format and placement](docs/deployment.md#service-and-log-file)
+PM2 writes the portal’s stdout and stderr to `logs/portal.log` by default. The file records every request handled by Express, including portal probes, redirects, and static file requests, with the client IP and UTC timestamp. Use `npm restart` after a configuration change and `npm stop` to stop the portal. `npm run start:node` runs it in the foreground and writes to the terminal. [Log format and placement](docs/deployment.md#service-and-log-file)
 
 ## How It Works
 - API returns JSON like:

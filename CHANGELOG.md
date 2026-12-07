@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Record every Express request in `portal.log` with its client IP and timestamp, including redirects, static files, errors, and captive portal probes.
 - Run the portal under PM2 and combine its acceptance, request, and error output in a configurable `portal.log`.
 - Make the full agreement expandable, keep policy links visible, and improve phone layout, control contrast, retry focus, and redirect guidance.
 - Make the header logo and its accessible description configurable in `.env`.
