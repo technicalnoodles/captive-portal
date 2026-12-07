@@ -5,7 +5,10 @@
   "description": "Guest Wi-Fi agreement page with Captive Portal API and DHCP Option 114 support",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "pm2 start ecosystem.config.js",
+    "prerestart": "node ecosystem.config.js",
+    "restart": "pm2 delete ./index.js && pm2 start ecosystem.config.js",
+    "stop": "pm2 stop ./index.js",
     "start:node": "node index.js",
     "start:server1": "node index.js",
     "test": "node --test"
@@ -14,9 +17,10 @@
     "@fingerprintjs/fingerprintjs": "^4.5.0",
     "dotenv": "^17.4.2",
     "express": "^4.22.3",
-    "mongoose": "^7.8.14"
+    "mongoose": "^7.8.14",
+    "pm2": "^7.1.4"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=18"
   }
 }

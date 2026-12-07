@@ -10,12 +10,12 @@ A sign-in-free guest Wi-Fi agreement page. Once the server records acceptance, t
   - Records acceptance at `POST /accept`.
 
 ## Quick Start
-1. Requirements: Node.js 16+
+1. Requirements: Node.js 18+
 2. Install dependencies:
    ```bash
    npm ci
    ```
-3. Start the server:
+3. Start the server under PM2:
    ```bash
    npm start
    ```
@@ -32,7 +32,7 @@ Use a hostname or IP reachable by clients in place of `<server>`. For guest Wi-F
 
 ## Configuration
 
-`npm start` loads `.env` from the project directory. Copy `.env.example` to `.env` to configure all portal settings in one file. Variables already set in the process environment take precedence.
+`npm start` runs the portal under PM2 and loads `.env` from the project directory. Copy `.env.example` to `.env` to configure all portal settings in one file. Variables already set in the process environment take precedence.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -43,9 +43,14 @@ Use a hostname or IP reachable by clients in place of `<server>`. For guest Wi-F
 | `PORTAL_LOGO_ALT` | Empty | Optional accessible description of the custom logo. |
 | `PORTAL_ORIGIN` | Local HTTP URL derived from the request | Public HTTPS origin, such as `https://portal.example.org`. Set this for DHCP Option 114 and for probes forwarded to the portal. |
 | `TRUSTED_PROXIES` | Empty | Comma-separated IP addresses or CIDR ranges for the proxies that provide client addresses. With the default, Express uses the socket address. |
+| `PORTAL_LOG_DIR` | `logs` | Directory for PM2’s combined `portal.log`. Relative paths start at the project root. |
 | `MONGO_URI` | Empty | MongoDB connection URI. Set it to enable MongoDB acceptance logging. |
 | `MONGO_DB` | `captive` | MongoDB database name. |
 | `MONGO_COLLECTION` | `portal_requests` | MongoDB collection name. |
+
+## Service and logs
+
+PM2 writes the portal’s stdout and stderr to `logs/portal.log` by default. That file includes client IPs on acceptance and request records. Use `npm restart` after a configuration change and `npm stop` to stop the portal. `npm run start:node` runs it in the foreground and writes to the terminal. [Log format and placement](docs/deployment.md#service-and-log-file)
 
 ## How It Works
 - API returns JSON like:
@@ -121,7 +126,7 @@ Run `npm test` on Node.js 20 or newer. The suite opens loopback HTTP servers and
 
 ## Production Considerations
 - Configure the public HTTPS origin and trusted proxies for your network.
-- Retain stdout or enable MongoDB for acceptance history used by automation.
+- Retain `portal.log` or enable MongoDB for acceptance history used by automation.
 - Verify that a guest device can reach the terms page and the selected search engine from the guest Wi-Fi.
 
 ## Troubleshooting
