@@ -6,7 +6,7 @@ if (require.main === module) {
 }
 
 const express = require('express');
-const { readFileSync } = require('fs');
+const { readFileSync, statSync } = require('fs');
 const path = require('path');
 const os = require('os');
 const mongoose = require('mongoose');
@@ -15,6 +15,7 @@ const mongoose = require('mongoose');
 const ACCEPTED = new Map(); // Map<clientIP, { fingerprint, timestamp }>
 
 const PORTAL_FILE = path.join(__dirname, 'index.html');
+const IMAGE_DIR = path.join(__dirname, 'imgs');
 const PORTAL_PATH = '/portal'; // human-facing portal UI path
 const API_PATH = '/.well-known/captive-portal';
 const ACCEPT_PATH = '/accept';
@@ -29,18 +30,40 @@ if (!landingUrl) throw new Error('PORTAL_REDIRECT must be duckduckgo or google')
 
 const portalOrigin = parsePortalOrigin(process.env.PORTAL_ORIGIN);
 const portalMessage = process.env.PORTAL_MESSAGE?.trim();
-const customPortalPage = portalMessage ? renderPortalMessage(portalMessage) : null;
+const portalLogo = process.env.PORTAL_LOGO?.trim();
+const portalLogoAlt = process.env.PORTAL_LOGO_ALT?.trim() || '';
+const customPortalPage = portalMessage || portalLogo
+  ? renderPortalPage(portalMessage, portalLogo, portalLogoAlt)
+  : null;
 const trustedProxies = (process.env.TRUSTED_PROXIES || '').split(',').map((proxy) => proxy.trim()).filter(Boolean);
 const MONGO_URI = process.env.MONGO_URI || '';
 const MONGO_DB = process.env.MONGO_DB;
 const MONGO_COLLECTION = process.env.MONGO_COLLECTION || 'portal_requests';
 
-function renderPortalMessage(message) {
-  const text = message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const html = readFileSync(PORTAL_FILE, 'utf8');
-  return html.replace(
-    /<!-- PORTAL_MESSAGE_START -->[\s\S]*?<!-- PORTAL_MESSAGE_END -->/,
-    () => `<p class="portal-message">${text}</p>`
+function escapeHtml(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
+function renderPortalPage(message, logo, logoAlt) {
+  let html = readFileSync(PORTAL_FILE, 'utf8');
+  if (message) {
+    html = html.replace(
+      /<!-- PORTAL_MESSAGE_START -->[\s\S]*?<!-- PORTAL_MESSAGE_END -->/,
+      () => `<p class="portal-message">${escapeHtml(message)}</p>`
+    );
+  }
+  if (!logo) return html;
+
+  const imageExtension = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
+  if (logo.startsWith('.') || /[\\/:]/.test(logo) || !imageExtension.test(logo) ||
+      !statSync(path.join(IMAGE_DIR, logo), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('PORTAL_LOGO must name an existing image file in imgs/');
+  }
+
+  const src = `/imgs/${encodeURIComponent(logo)}`;
+  return html.replace(/<title>[^<]*<\/title>/, '<title>Guest Wi-Fi</title>').replace(
+    /<!-- PORTAL_LOGO_START -->[\s\S]*?<!-- PORTAL_LOGO_END -->/,
+    () => `<img src="${src}" alt="${escapeHtml(logoAlt)}" class="masthead-logo" />`
   );
 }
 
@@ -202,7 +225,7 @@ app.use((req, res, next) => {
 });
 
 // Serve static files from imgs directory
-app.use('/imgs', express.static(path.join(__dirname, 'imgs')));
+app.use('/imgs', express.static(IMAGE_DIR));
 
 // Serve FingerprintJS library from node_modules
 app.get('/fpjs/v4.min.js', (req, res) => {

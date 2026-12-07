@@ -18,7 +18,7 @@ PORTAL_REDIRECT=google
 
 ## Agreement message
 
-Copy `.env.example` to `.env` in the project directory. Set `PORTAL_MESSAGE` to replace the text inside the agreement box. The portal displays it as plain text and preserves line breaks.
+Copy `.env.example` to `.env` in the project directory. Set `PORTAL_MESSAGE` to replace the default agreement, including its policy links. The portal displays the custom message directly as plain text and preserves line breaks. The default agreement expands within the page and keeps both policy links visible beside the form.
 
 ```dotenv
 PORTAL_MESSAGE="Welcome to guest Wi-Fi.
@@ -26,6 +26,17 @@ Please follow the venue's network policy."
 ```
 
 Restart the portal with `npm start` after editing `.env`. Leave the value empty to use the default agreement. A `PORTAL_MESSAGE` already set in the process environment takes precedence.
+
+## Header logo
+
+Put your logo file in `imgs/` and set `PORTAL_LOGO` to its filename in `.env`. The portal serves the image locally. Use `PORTAL_LOGO_ALT` to give a logo that identifies your venue an accessible name.
+
+```dotenv
+PORTAL_LOGO="Venue Logo.png"
+PORTAL_LOGO_ALT="Venue name"
+```
+
+Restart the portal to apply the settings. An empty `PORTAL_LOGO` uses the bundled GovWare logo.
 
 ## Acceptance records
 

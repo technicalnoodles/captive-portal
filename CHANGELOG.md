@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Make the full agreement expandable, keep policy links visible, and improve phone layout, control contrast, retry focus, and redirect guidance.
+- Make the header logo and its accessible description configurable in `.env`.
+- Use slate surfaces, blue links, and an orange acceptance button in light and dark mode, with the original masthead artwork colors.
 - Restore DuckDuckGo as the default landing page and make Google selectable with `PORTAL_REDIRECT`.
 - Make the agreement text configurable through `PORTAL_MESSAGE`.
 - Load `.env` when starting the portal and include all portal settings in `.env.example`.

@@ -10,7 +10,7 @@ const mongoose = require('mongoose');
 
 const portalModule = require.resolve('../index.js');
 const configKeys = [
-  'PORTAL_REDIRECT', 'PORTAL_ORIGIN', 'PORTAL_MESSAGE', 'TRUSTED_PROXIES',
+  'PORTAL_REDIRECT', 'PORTAL_ORIGIN', 'PORTAL_MESSAGE', 'PORTAL_LOGO', 'PORTAL_LOGO_ALT', 'TRUSTED_PROXIES',
   'MONGO_URI', 'MONGO_DB', 'MONGO_COLLECTION'
 ];
 const apiPath = '/.well-known/captive-portal';
@@ -67,7 +67,9 @@ test('serves the default agreement when a custom message is absent', async (t) =
   const origin = await listen(t, { PORTAL_MESSAGE: '  ' });
   const response = await fetch(`${origin}/portal`);
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /Sands Expo and Convention Centre/);
+  const page = await response.text();
+  assert.match(page, /Sands Expo and Convention Centre/);
+  assert.match(page, /alt="GovWare 2025 Conference and Exhibition/);
 });
 
 test('renders a custom agreement as plain text with line breaks', async (t) => {
@@ -83,10 +85,16 @@ test('renders a custom agreement as plain text with line breaks', async (t) => {
   assert.doesNotMatch(page, /Sands Expo and Convention Centre/);
 });
 
-test('startup reads the multiline agreement from .env and gives the process environment precedence', { timeout: 5000 }, async (t) => {
+test('startup reads the agreement and logo from .env and gives the process environment precedence', { timeout: 5000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'captive-portal-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFile(join(directory, '.env'), 'PORTAL_MESSAGE="Welcome to guest Wi-Fi.\nFollow the venue policy."\nPORTAL_REDIRECT=google\n');
+  await writeFile(join(directory, '.env'), [
+    'PORTAL_MESSAGE="Welcome to guest Wi-Fi.\nFollow the venue policy."',
+    'PORTAL_LOGO="GovWare 2025 Mobile Logo.png"',
+    `PORTAL_LOGO_ALT='Venue "Guest" & Visitor'`,
+    'PORTAL_REDIRECT=google',
+    ''
+  ].join('\n'));
 
   const server = spawn(process.execPath, [portalModule], {
     cwd: directory,
@@ -110,9 +118,17 @@ test('startup reads the multiline agreement from .env and gives the process envi
   }
   assert.ok(port, 'the portal should report its listener port');
   const origin = `http://127.0.0.1:${port}`;
-  const page = await fetch(`${origin}/portal`);
-  assert.equal(page.status, 200);
-  assert.match(await page.text(), /Welcome to guest Wi-Fi\.\nFollow the venue policy\./);
+  const response = await fetch(`${origin}/portal`);
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  const logoUrl = '/imgs/GovWare%202025%20Mobile%20Logo.png';
+  assert.match(page, /Welcome to guest Wi-Fi\.\nFollow the venue policy\./);
+  assert.ok(page.includes(`src="${logoUrl}" alt="Venue &quot;Guest&quot; &amp; Visitor"`));
+  assert.match(page, /<title>Guest Wi-Fi<\/title>/);
+  const logo = await fetch(origin + logoUrl);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+  await logo.arrayBuffer();
   assert.equal((await accept(origin)).headers.get('portal-redirect'), 'https://duckduckgo.com/');
 });
 
@@ -138,6 +154,7 @@ test('acceptance selects Google when configured', async (t) => {
 test('invalid portal settings fail on startup', () => {
   assert.throws(() => loadPortal({ PORTAL_REDIRECT: 'other' }), /PORTAL_REDIRECT/);
   assert.throws(() => loadPortal({ PORTAL_ORIGIN: 'http://portal.example.org' }), /PORTAL_ORIGIN/);
+  assert.throws(() => loadPortal({ PORTAL_LOGO: 'missing-logo.png' }), /PORTAL_LOGO/);
 });
 
 test('CAPPORT and legacy probes use the configured HTTPS portal origin', async (t) => {

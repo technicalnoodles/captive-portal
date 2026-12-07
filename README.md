@@ -3,7 +3,7 @@
 A sign-in-free guest Wi-Fi agreement page. Once the server records acceptance, the browser opens DuckDuckGo or Google. The server also reports captive status to clients using the Captive Portal API or supported connectivity probes.
 
 ## Files
-- `index.html` — Agreement page with a checkbox and Accept and Continue button.
+- `index.html` — Agreement page with expandable terms, visible policy links, and a single acceptance checkbox.
 - `index.js` — Node.js/Express HTTP server:
   - Serves Captive Portal API at `/.well-known/captive-portal`.
   - Serves UI at `/portal`.
@@ -38,7 +38,9 @@ Use a hostname or IP reachable by clients in place of `<server>`. For guest Wi-F
 | --- | --- | --- |
 | `PORT` | `8000` | Express listener port. |
 | `PORTAL_REDIRECT` | `duckduckgo` | Landing page after acceptance. Set `PORTAL_REDIRECT=google` for Google. |
-| `PORTAL_MESSAGE` | Default agreement text | Plain text for the agreement box, with support for line breaks. |
+| `PORTAL_MESSAGE` | Default agreement and policy links | Plain text for the agreement section, with support for line breaks. |
+| `PORTAL_LOGO` | Bundled GovWare logo | Image filename in `imgs/` for the top logo. |
+| `PORTAL_LOGO_ALT` | Empty | Optional accessible description of the custom logo. |
 | `PORTAL_ORIGIN` | Local HTTP URL derived from the request | Public HTTPS origin, such as `https://portal.example.org`. Set this for DHCP Option 114 and for probes forwarded to the portal. |
 | `TRUSTED_PROXIES` | Empty | Comma-separated IP addresses or CIDR ranges for the proxies that provide client addresses. With the default, Express uses the socket address. |
 | `MONGO_URI` | Empty | MongoDB connection URI. Set it to enable MongoDB acceptance logging. |

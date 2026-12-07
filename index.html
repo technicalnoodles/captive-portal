@@ -3,254 +3,229 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>GovWare2025 Network Access</title>
+  <title>Guest Wi-Fi | GovWare 2025</title>
   <style>
     :root {
       color-scheme: light dark;
-      --bg: #0b0c10;
+      --page: #edf0f4;
       --panel: #fff;
-      --text: #1f2833;
-      --muted: #6b7280;
-      --primary: #0ea5e9;
-      --primary-contrast: #fff;
-      --border: #e5e7eb;
-      --error: #b91c1c;
+      --masthead: #f5edda;
+      --text: #121925;
+      --muted: #435461;
+      --line: #ced7e1;
+      --link: #174f83;
+      --primary: #ff6a34;
+      --primary-hover: #ee581f;
+      --on-primary: #0a0a0a;
+      --disabled: #e4e9ef;
+      --on-disabled: #4c5969;
+      --focus: #1260e6;
+      --selection: #dbeaff;
+      --error: #921e27;
+      --error-bg: #fef0f1;
     }
+
     @media (prefers-color-scheme: dark) {
       :root {
-        --panel: #111827;
-        --text: #e5e7eb;
-        --muted: #9ca3af;
-        --border: #1f2937;
-        --error: #fca5a5;
+        --page: #0a0a0a;
+        --panel: #151e2c;
+        --text: #f4f7fb;
+        --muted: #b9c6d7;
+        --line: #39495d;
+        --link: #8ccaff;
+        --primary-hover: #ff8b60;
+        --disabled: #2a374a;
+        --on-disabled: #b3c1d1;
+        --focus: #6eb8ff;
+        --selection: #344f78;
+        --error: #ffc1c5;
+        --error-bg: #43252e;
       }
     }
 
     * { box-sizing: border-box; }
-    html, body { height: 100%; }
+
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
-      background: linear-gradient(135deg, #0ea5e933, transparent 60%), linear-gradient(45deg, #10b98133, transparent 60%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 0;
-      min-height: 100vh;
+      background: var(--page);
+      color: var(--text);
+      font: 1rem/1.5 system-ui, -apple-system, Segoe UI, sans-serif;
+      overflow-wrap: anywhere;
     }
 
-    .card {
-      width: 100%;
-      max-width: 520px;
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.15);
-      overflow: hidden;
+    ::selection { color: var(--text); background: var(--selection); }
+
+    :focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 3px;
     }
 
     .banner-wrapper {
       position: relative;
-      width: 100%;
+      display: grid;
+      place-items: center;
+      block-size: clamp(56px, 7.75vw, 100px);
+      overflow: hidden;
+      background: var(--masthead);
     }
 
     .banner {
-      width: 100%;
-      height: auto;
-      display: block;
-      max-width: 100vw;
-    }
-
-    .logo-overlay {
       position: absolute;
-      top: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      height: 80px;
-      width: auto;
-      z-index: 10;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      object-fit: cover;
     }
 
-    .container {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 24px;
-      padding: 24px;
-      flex: 1;
-      justify-content: center;
+    .masthead-logo {
+      position: relative;
+      display: block;
+      block-size: clamp(34px, 5.5vw, 72px);
+      inline-size: auto;
+      max-inline-size: calc(100% - 32px);
+      object-fit: contain;
     }
 
-    .header {
-      padding: 20px 24px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    .card {
+      inline-size: min(calc(100% - 24px), 35rem);
+      margin: clamp(12px, 3vw, 32px) auto;
+      padding: clamp(16px, 4vw, 28px);
+      border: 1px solid var(--line);
+      background: var(--panel);
     }
-    .badge {
-      background: #0ea5e91a;
-      color: var(--primary);
-      border: 1px solid #0ea5e94d;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-    }
+
     h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: clamp(1.625rem, 4vw, 2rem);
+      line-height: 1.16;
+      letter-spacing: -0.025em;
     }
 
-    .content { padding: 20px 24px; line-height: 1.6; }
-    p { margin: 0 0 12px; color: var(--muted); }
+    .terms { margin-block: 8px 12px; }
+    .agreement-overview { margin: 0; color: var(--muted); }
+    .agreement-details { margin-block: 4px; }
 
-    .terms {
-      background: rgba(125,125,125,0.06);
-      border: 1px dashed var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin: 12px 0 0;
-      font-size: 14px;
-      color: var(--text);
-      max-height: 160px;
-      overflow: auto;
+    .agreement-details summary {
+      min-block-size: 44px;
+      padding-block: 10px;
+      color: var(--link);
+      font-weight: 650;
+      cursor: pointer;
     }
 
-    .portal-message {
-      margin: 0;
-      color: inherit;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
+    .agreement-details p { margin: 0 0 12px; }
+    .portal-message { margin: 0; white-space: pre-wrap; }
+
+    .policy-links {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 16px;
+      row-gap: 4px;
+      font-size: 0.875rem;
     }
+
+    a { color: var(--link); text-underline-offset: 0.2em; }
 
     .footer {
-      padding: 16px 24px 24px;
       display: grid;
-      gap: 12px;
+      gap: 8px;
+      border-block-start: 1px solid var(--line);
+      padding-block-start: 8px;
     }
+
     .check {
       display: flex;
-      align-items: start;
+      align-items: center;
       gap: 10px;
-      font-size: 14px;
-      color: var(--text);
+      min-block-size: 44px;
+      cursor: pointer;
     }
-    .check input { margin-top: 2px; }
-    .accept-error { margin: 0; color: var(--error); font-size: 14px; }
+
+    .check input {
+      flex: none;
+      inline-size: 20px;
+      block-size: 20px;
+      margin: 0;
+      accent-color: var(--primary);
+    }
 
     button {
-      appearance: none;
-      border: none;
+      min-block-size: 44px;
+      border: 0;
+      border-radius: 4px;
+      padding: 8px 16px;
       background: var(--primary);
-      color: var(--primary-contrast);
-      font-weight: 600;
-      padding: 12px 16px;
-      border-radius: 10px;
+      color: var(--on-primary);
+      font: inherit;
+      font-weight: 700;
       cursor: pointer;
-      transition: transform 0.04s ease, opacity 0.2s ease;
     }
+
+    @media (hover: hover) {
+      button:enabled:hover { background: var(--primary-hover); }
+    }
+
     button:disabled {
-      opacity: 0.5;
+      background: var(--disabled);
+      color: var(--on-disabled);
       cursor: not-allowed;
     }
-    button:active { transform: translateY(1px); }
 
-    /* Mobile responsive styles */
-    @media (max-width: 768px) {
-      .logo-overlay {
-        height: 40px;
-        top: 1px;
-      }
-
-      .container {
-        padding: 16px;
-        gap: 16px;
-      }
-
-      .card {
-        border-radius: 12px;
-      }
-
-      .header {
-        padding: 16px;
-      }
-
-      h1 {
-        font-size: 16px;
-      }
-
-      .content {
-        padding: 16px;
-      }
-
-      .footer {
-        padding: 12px 16px 16px;
-      }
-
-      .terms {
-        font-size: 13px;
-        max-height: 200px;
-      }
+    @media (forced-colors: active) {
+      button { border: 1px solid ButtonText; }
+      button:disabled { border-color: GrayText; }
     }
 
-    @media (max-width: 480px) {
-      .logo-overlay {
-        height: 30px;
-        top: 1px;
-      }
+    .handoff {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.875rem;
+      text-align: center;
+    }
 
-      h1 {
-        font-size: 14px;
-      }
-
-      .badge {
-        font-size: 10px;
-        padding: 3px 8px;
-      }
-
-      .terms {
-        font-size: 12px;
-      }
+    .accept-error {
+      margin: 0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--error-bg);
+      color: var(--error);
     }
   </style>
 </head>
 <body>
-  <div class="banner-wrapper">
-    <img src="imgs/GW25%20Splash%20Screen%20Background.png" alt="GovWare 2025 Banner" class="banner" />
-    <img src="imgs/GW%20+%20SICW%20Logo%20Lock-up%20Full%20Colour.png" alt="GovWare 2025 Logo" class="logo-overlay" />
-  </div>
-  <div class="container">
-    <main class="card" role="main">
-      <div class="header">
-      <span class="badge">GovWare2025</span>
-      <h1>Connecting to GovWare2025 Network</h1>
-    </div>
-
-    <div class="content">
-        
-      <p>To access the GovWare2025 network, you must review and accept the Terms and Conditions.</p>
-      <div class="terms" aria-label="Terms and Conditions" tabindex="0">
-        <!-- PORTAL_MESSAGE_START -->
+  <header class="banner-wrapper">
+    <img src="/imgs/GW25%20Splash%20Screen%20Background.png" alt="" class="banner" />
+    <!-- PORTAL_LOGO_START -->
+    <img src="/imgs/GW%20+%20SICW%20Logo%20Lock-up%20Full%20Colour.png" alt="GovWare 2025 Conference and Exhibition, part of Singapore International Cyber Week" class="masthead-logo" />
+    <!-- PORTAL_LOGO_END -->
+  </header>
+  <main class="card">
+    <h1>Guest Wi-Fi</h1>
+    <section class="terms" aria-label="Terms and Conditions">
+      <!-- PORTAL_MESSAGE_START -->
+      <p class="agreement-overview">This open network uses Wi-Fi data for security operations and attendee education.</p>
+      <details class="agreement-details">
+        <summary>Read the full Wi-Fi agreement</summary>
         <p><strong>IMPORTANT!</strong> The GovWare2025 wireless network available at Sands Expo and Convention Centre is an open 5 GHz network, provided in partnership with Cisco Systems. Cisco Systems and Endace will be using data from the MBS wireless network to provide Security Operation Services and attendee education for GovWare 2025. As with any public Wi-Fi, we recommend following standard best practices such as using a VPN connection, installing a personal firewall, keeping your operating system updated, turning off your wireless adapter when not in use, and disabling ad-hoc (peer-to-peer) capabilities on your device.</p>
-        <p>By connecting to the GovWare2025 wireless network, you are consenting all <a href="https://www.govware.sg/code-of-conduct">Terms & Conditions and Code of Conduct of GovWare Conference & Exhibition 2025</a> and our <a href="https://www.govware.sg/data-protection-and-privacy-notice">Data Protection and Privacy Notice</a>.</p>
-        <!-- PORTAL_MESSAGE_END -->
+        <p>By connecting to the GovWare2025 wireless network, you are consenting all Terms &amp; Conditions and Code of Conduct of GovWare Conference &amp; Exhibition 2025 and our Data Protection and Privacy Notice.</p>
+      </details>
+      <div class="policy-links">
+        <a href="https://www.govware.sg/code-of-conduct">Terms and code of conduct</a>
+        <a href="https://www.govware.sg/data-protection-and-privacy-notice">Data protection and privacy notice</a>
       </div>
-    </div>
+      <!-- PORTAL_MESSAGE_END -->
+    </section>
 
     <form class="footer" id="acceptForm">
       <label class="check">
         <input type="checkbox" id="acceptChk" />
         <span>I have read and accept the Terms and Conditions.</span>
       </label>
-      <button id="acceptBtn" type="submit" disabled>Accept and Continue</button>
+      <button id="acceptBtn" type="submit" aria-describedby="handoff" disabled>Accept and Continue</button>
+      <p class="handoff" id="handoff">Accepting opens a search page.</p>
       <p id="acceptError" class="accept-error" role="alert" hidden>We couldn’t confirm your acceptance. Please try again.</p>
     </form>
   </main>
-  </div>
 
   <script>
     (function () {
@@ -302,6 +277,7 @@
         sync();
 
         let requestTimer;
+        let failed = false;
         try {
           const visitorId = await waitForVisitorId();
           const controller = new AbortController();
@@ -319,11 +295,13 @@
 
           window.location.assign(response.headers.get('Portal-Redirect') || 'https://duckduckgo.com/');
         } catch {
+          failed = true;
           errorMessage.hidden = false;
         } finally {
           clearTimeout(requestTimer);
           submitting = false;
           sync();
+          if (failed && document.activeElement === document.body) btn.focus();
         }
       });
 
