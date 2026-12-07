@@ -14,6 +14,7 @@
       --primary: #0ea5e9;
       --primary-contrast: #fff;
       --border: #e5e7eb;
+      --error: #b91c1c;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -21,6 +22,7 @@
         --text: #e5e7eb;
         --muted: #9ca3af;
         --border: #1f2937;
+        --error: #fca5a5;
       }
     }
 
@@ -118,6 +120,13 @@
       overflow: auto;
     }
 
+    .portal-message {
+      margin: 0;
+      color: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
     .footer {
       padding: 16px 24px 24px;
       display: grid;
@@ -131,6 +140,7 @@
       color: var(--text);
     }
     .check input { margin-top: 2px; }
+    .accept-error { margin: 0; color: var(--error); font-size: 14px; }
 
     button {
       appearance: none;
@@ -224,8 +234,10 @@
         
       <p>To access the GovWare2025 network, you must review and accept the Terms and Conditions.</p>
       <div class="terms" aria-label="Terms and Conditions" tabindex="0">
+        <!-- PORTAL_MESSAGE_START -->
         <p><strong>IMPORTANT!</strong> The GovWare2025 wireless network available at Sands Expo and Convention Centre is an open 5 GHz network, provided in partnership with Cisco Systems. Cisco Systems and Endace will be using data from the MBS wireless network to provide Security Operation Services and attendee education for GovWare 2025. As with any public Wi-Fi, we recommend following standard best practices such as using a VPN connection, installing a personal firewall, keeping your operating system updated, turning off your wireless adapter when not in use, and disabling ad-hoc (peer-to-peer) capabilities on your device.</p>
         <p>By connecting to the GovWare2025 wireless network, you are consenting all <a href="https://www.govware.sg/code-of-conduct">Terms & Conditions and Code of Conduct of GovWare Conference & Exhibition 2025</a> and our <a href="https://www.govware.sg/data-protection-and-privacy-notice">Data Protection and Privacy Notice</a>.</p>
+        <!-- PORTAL_MESSAGE_END -->
       </div>
     </div>
 
@@ -235,59 +247,87 @@
         <span>I have read and accept the Terms and Conditions.</span>
       </label>
       <button id="acceptBtn" type="submit" disabled>Accept and Continue</button>
+      <p id="acceptError" class="accept-error" role="alert" hidden>We couldn’t confirm your acceptance. Please try again.</p>
     </form>
   </main>
   </div>
 
-  <script src="/fpjs/v4.min.js"></script>
   <script>
     (function () {
       const chk = document.getElementById('acceptChk');
       const btn = document.getElementById('acceptBtn');
       const form = document.getElementById('acceptForm');
-      let fingerprintData = null;
+      const errorMessage = document.getElementById('acceptError');
+      const visitorIdPromise = loadVisitorId();
+      let submitting = false;
 
       function sync() {
-        btn.disabled = !chk.checked;
+        chk.disabled = submitting;
+        btn.disabled = submitting || !chk.checked;
+        btn.textContent = submitting ? 'Accepting…' : 'Accept and Continue';
       }
 
-      // Initialize FingerprintJS
-      async function initFingerprint() {
+      async function loadVisitorId() {
         try {
-          const fpPromise = FingerprintJS.load();
-          const fp = await fpPromise;
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = '/fpjs/v4.min.js';
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.append(script);
+          });
+          const fp = await window.FingerprintJS.load({ monitoring: false });
           const result = await fp.get();
-          fingerprintData = {
-            visitorId: result.visitorId,
-            components: result.components,
-            confidence: result.confidence
-          };
-          console.log('[FingerprintJS] Visitor ID:', result.visitorId);
-        } catch (err) {
-          console.error('[FingerprintJS] Error:', err);
+          return result.visitorId;
+        } catch {
+          return null;
         }
       }
 
+      function waitForVisitorId() {
+        let timer;
+        const deadline = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), 500);
+        });
+        return Promise.race([visitorIdPromise, deadline]).finally(() => clearTimeout(timer));
+      }
+
       chk.addEventListener('change', sync);
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (!chk.checked) return;
-        
-        // Notify the portal server that this client accepted
-        fetch('/accept', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(fingerprintData || {}),
-          keepalive: true
-        }).catch(() => {})
-          .finally(() => {
-            window.location.href = 'https://www.govware.sg/';
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!chk.checked || submitting) return;
+
+        submitting = true;
+        errorMessage.hidden = true;
+        sync();
+
+        let requestTimer;
+        try {
+          const visitorId = await waitForVisitorId();
+          const controller = new AbortController();
+          requestTimer = setTimeout(() => controller.abort(), 10000);
+
+          const response = await fetch('/accept', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(visitorId ? { visitorId } : {}),
+            redirect: 'error',
+            keepalive: true,
+            signal: controller.signal
           });
+          if (response.status !== 204) throw new Error('Acceptance failed');
+
+          window.location.assign(response.headers.get('Portal-Redirect') || 'https://duckduckgo.com/');
+        } catch {
+          errorMessage.hidden = false;
+        } finally {
+          clearTimeout(requestTimer);
+          submitting = false;
+          sync();
+        }
       });
 
-      // Initialize
       sync();
-      initFingerprint();
     })();
   </script>
 </body>

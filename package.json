@@ -2,17 +2,19 @@
   "name": "captive-portal",
   "version": "1.0.0",
   "private": true,
-  "description": "Minimal captive portal with RFC 8908 API and DHCP Option 114 support (Node + Python)",
-  "main": "server-node.js",
+  "description": "Guest Wi-Fi agreement page with Captive Portal API and DHCP Option 114 support",
+  "main": "index.js",
   "scripts": {
-    "start:node": "node server-node.js",
+    "start": "node index.js",
+    "start:node": "node index.js",
     "start:server1": "node index.js",
-    "start:python": "python3 server.py"
+    "test": "node --test"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^4.5.0",
-    "express": "^4.19.2",
-    "mongoose": "^7.8.1"
+    "dotenv": "^17.4.2",
+    "express": "^4.22.3",
+    "mongoose": "^7.8.14"
   },
   "engines": {
     "node": ">=16"

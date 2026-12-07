@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 
+if (require.main === module) {
+  const { error } = require('dotenv').config({ quiet: true, override: false });
+  if (error && error.code !== 'ENOENT') throw error;
+}
+
 const express = require('express');
+const { readFileSync } = require('fs');
 const path = require('path');
 const os = require('os');
 const mongoose = require('mongoose');
@@ -8,21 +14,53 @@ const mongoose = require('mongoose');
 // In-memory acceptance state with IP and fingerprint
 const ACCEPTED = new Map(); // Map<clientIP, { fingerprint, timestamp }>
 
-const ROOT_DIR = __dirname;
+const PORTAL_FILE = path.join(__dirname, 'index.html');
 const PORTAL_PATH = '/portal'; // human-facing portal UI path
-const API_PATH = '/.well-known/captive-portal'; // RFC 8908 recommended well-known path
+const API_PATH = '/.well-known/captive-portal';
 const ACCEPT_PATH = '/accept';
+const PORT = Number.parseInt(process.env.PORT || '8000', 10);
+const LANDING_URLS = new Map([
+  ['duckduckgo', 'https://duckduckgo.com/'],
+  ['google', 'https://www.google.com/']
+]);
+const landingProvider = process.env.PORTAL_REDIRECT?.trim().toLowerCase() || 'duckduckgo';
+const landingUrl = LANDING_URLS.get(landingProvider);
+if (!landingUrl) throw new Error('PORTAL_REDIRECT must be duckduckgo or google');
+
+const portalOrigin = parsePortalOrigin(process.env.PORTAL_ORIGIN);
+const portalMessage = process.env.PORTAL_MESSAGE?.trim();
+const customPortalPage = portalMessage ? renderPortalMessage(portalMessage) : null;
+const trustedProxies = (process.env.TRUSTED_PROXIES || '').split(',').map((proxy) => proxy.trim()).filter(Boolean);
 const MONGO_URI = process.env.MONGO_URI || '';
 const MONGO_DB = process.env.MONGO_DB;
 const MONGO_COLLECTION = process.env.MONGO_COLLECTION || 'portal_requests';
 
-/**
- * Generate portal URL from host header
- */
+function renderPortalMessage(message) {
+  const text = message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html = readFileSync(PORTAL_FILE, 'utf8');
+  return html.replace(
+    /<!-- PORTAL_MESSAGE_START -->[\s\S]*?<!-- PORTAL_MESSAGE_END -->/,
+    () => `<p class="portal-message">${text}</p>`
+  );
+}
+
+function parsePortalOrigin(value) {
+  if (!value) return '';
+
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && url.href === `${url.origin}/`) return url.origin;
+  } catch {
+    // Report the same configuration error for malformed URLs.
+  }
+  throw new Error('PORTAL_ORIGIN must be an HTTPS origin such as https://portal.example.org');
+}
+
 function portalUrlFromHost(hostHeader) {
-  const scheme = 'http';
-  const host = hostHeader || `${getLocalIP()}:8000`;
-  return `${scheme}://${host}${PORTAL_PATH}`;
+  if (portalOrigin) return `${portalOrigin}${PORTAL_PATH}`;
+
+  const host = hostHeader || `${getLocalIP()}:${PORT}`;
+  return `http://${host}${PORTAL_PATH}`;
 }
 
 /**
@@ -48,30 +86,9 @@ function noStore(res) {
   return res;
 }
 
-/**
- * Get client IP from request (supports X-Forwarded-For)
- */
-function getClientIP(req) {
-  // Check X-Forwarded-For header first (for proxy support)
-  const xff = req.headers['x-forwarded-for'];
-  if (xff) {
-    return xff.split(',')[0].trim();
-  }
-  return req.ip || req.connection.remoteAddress || '';
-}
-
-/**
- * Get XFF client IP
- */
-function getXFFClientIP(req) {
-  const xff = req.headers['x-forwarded-for'];
-  return xff ? xff.split(',')[0].trim() : '';
-}
-
 const app = express();
 
-// Trust first proxy (equivalent to ProxyFix x_for=1)
-app.set('trust proxy', 1);
+if (trustedProxies.length) app.set('trust proxy', trustedProxies);
 
 // JSON body parser for POST requests
 app.use(express.json());
@@ -95,8 +112,7 @@ if (MONGO_URI) {
         xff_ip: String,
         ua: String,
         path: String,
-        fingerprint: String,
-        fingerprintData: Object
+        fingerprint: String
       }, { 
         collection: MONGO_COLLECTION,
         strict: false 
@@ -109,24 +125,42 @@ if (MONGO_URI) {
     });
 }
 
-/**
- * Log event to MongoDB (async, non-blocking)
- */
-function logToMongo(req, event, additionalData = {}) {
-  if (!mongoCollection) return;
-  
+function reportAcceptanceWriteFailure({ ts, ip }, reason, error) {
+  console.error(JSON.stringify({
+    event: 'accept_write_failed',
+    ts,
+    ip,
+    reason,
+    error: error?.name,
+    code: error?.code
+  }));
+}
+
+function logEvent(req, event, additionalData = {}) {
+  const isAcceptance = event === 'accept';
+  if (!isAcceptance && !mongoCollection) return;
+
   const doc = {
     ts: new Date(),
-    event: event,
-    ip: getClientIP(req),
-    xff_ip: getXFFClientIP(req),
+    event,
+    ip: req.ip,
+    xff_ip: req.ips.length ? req.ip : '',
     ua: req.headers['user-agent'] || '',
     path: req.originalUrl,
     ...additionalData
   };
-  
-  // Async insert without blocking
-  mongoCollection.create(doc).catch(() => {});
+
+  if (isAcceptance) console.log(JSON.stringify(doc));
+  if (!MONGO_URI) return;
+
+  if (!mongoCollection) {
+    reportAcceptanceWriteFailure(doc, 'connection unavailable');
+    return;
+  }
+
+  mongoCollection.create(doc).catch((error) => {
+    if (isAcceptance) reportAcceptanceWriteFailure(doc, 'insert failed', error);
+  });
 }
 
 // Request timing middleware
@@ -146,7 +180,7 @@ app.use((req, res, next) => {
       path: req.originalUrl,
       status: res.statusCode,
       ms: ms,
-      clientIP: getClientIP(req),
+      clientIP: req.ip,
       ua: req.headers['user-agent'] || ''
     };
     
@@ -154,7 +188,7 @@ app.use((req, res, next) => {
     
     if (req.method === 'GET') {
       console.log(line);
-      logToMongo(req, 'request');
+      logEvent(req, 'request');
     }
     
     if (res.statusCode >= 400) {
@@ -182,8 +216,7 @@ app.get('/fpjs/v4.min.js', (req, res) => {
 
 // API endpoint: /.well-known/captive-portal
 app.get(API_PATH, (req, res) => {
-  const clientIP = getClientIP(req);
-  const captive = !ACCEPTED.has(clientIP);
+  const captive = !ACCEPTED.has(req.ip);
   
   const payload = {
     captive: captive,
@@ -198,9 +231,10 @@ app.get(API_PATH, (req, res) => {
 
 // Portal page: /portal
 app.get(PORTAL_PATH, (req, res) => {
-  const filePath = path.join(ROOT_DIR, 'index.html');
-  
-  noStore(res).sendFile(filePath, (err) => {
+  noStore(res);
+  if (customPortalPage) return res.type('html').send(customPortalPage);
+
+  res.sendFile(PORTAL_FILE, (err) => {
     if (err) {
       res.status(404).send('index.html not found');
     }
@@ -215,9 +249,7 @@ app.get('/', (req, res) => {
 // Apple-specific captive portal detection
 // iOS/macOS expects specific HTML response with "Success"
 app.get('/hotspot-detect.html', (req, res) => {
-  const clientIP = getClientIP(req);
-  
-  if (ACCEPTED.has(clientIP)) {
+  if (ACCEPTED.has(req.ip)) {
     // Client has accepted - return Apple's expected success page
     const successHTML = '<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>';
     noStore(res).status(200).send(successHTML);
@@ -244,9 +276,7 @@ const connectivityCheckPaths = [
 ];
 
 app.get(connectivityCheckPaths, (req, res) => {
-  const clientIP = getClientIP(req);
-  
-  if (ACCEPTED.has(clientIP)) {
+  if (ACCEPTED.has(req.ip)) {
     // Client has accepted - return success response
     noStore(res).status(204).send('');
   } else {
@@ -261,11 +291,10 @@ app.get(connectivityCheckPaths, (req, res) => {
 // connectivity-check.ubuntu.com, fedoraproject.org, captive.apple.com, etc.
 app.use((req, res, next) => {
   const path = req.path;
-  const clientIP = getClientIP(req);
   
   // Apple hotspot-detect needs special handling
   if (path === '/hotspot-detect.html' || path.includes('hotspot-detect')) {
-    if (ACCEPTED.has(clientIP)) {
+    if (ACCEPTED.has(req.ip)) {
       const successHTML = '<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>';
       return noStore(res).status(200).send(successHTML);
     } else {
@@ -280,7 +309,7 @@ app.use((req, res, next) => {
       path === '/check_network_status.txt' ||
       path.includes('/static/hotspot')) {
     
-    if (ACCEPTED.has(clientIP)) {
+    if (ACCEPTED.has(req.ip)) {
       return noStore(res).status(204).send('');
     } else {
       return noStore(res).redirect(302, portalUrlFromHost(req.headers.host));
@@ -292,23 +321,14 @@ app.use((req, res, next) => {
 
 // Accept terms endpoint
 app.post(ACCEPT_PATH, (req, res) => {
-  const clientIP = getClientIP(req);
-  const fingerprint = req.body?.visitorId || null;
-  
-  // Store acceptance with fingerprint
-  ACCEPTED.set(clientIP, {
-    fingerprint: fingerprint,
-    timestamp: new Date()
-  });
-  
-  // Log to MongoDB with fingerprint (visitorId only, no components)
-  logToMongo(req, 'accept', {
-    fingerprint: fingerprint
-  });
-  
-  console.log(`[accept] IP: ${clientIP}, Fingerprint: ${fingerprint}`);
-  
-  noStore(res).status(204).send('');
+  const visitorId = req.body?.visitorId;
+  const fingerprint = typeof visitorId === 'string' && visitorId ? visitorId : null;
+  const timestamp = new Date();
+
+  ACCEPTED.set(req.ip, { fingerprint, timestamp });
+  logEvent(req, 'accept', { ts: timestamp, fingerprint });
+
+  noStore(res).set('Portal-Redirect', landingUrl).status(204).end();
 });
 
 app.get('/aws-health', (req, res) => {
@@ -318,10 +338,8 @@ app.get('/aws-health', (req, res) => {
 
 // Start server
 if (require.main === module) {
-  const port = parseInt(process.env.PORT || '8000', 10);
-  
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`Captive Portal server (Express) running on http://0.0.0.0:${port}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Captive Portal server (Express) running on http://0.0.0.0:${server.address().port}`);
     console.log(`API: ${API_PATH}`);
     console.log(`Portal: ${PORTAL_PATH}`);
     console.log(`Accept endpoint: ${ACCEPT_PATH}`);
